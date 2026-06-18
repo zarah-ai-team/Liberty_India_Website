@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { otpUrl } from '../../lib/formsEndpoint';
 
 /**
  * Single "Download Itinerary" CTA with an OTP gate:
@@ -41,7 +42,7 @@ export default function DownloadActions({ slug, title }: { slug: string; title: 
     setBusy(true);
     setError('');
     try {
-      const res = await fetch('/api/itinerary-otp', {
+      const res = await fetch(otpUrl(), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ step: 'request', email, slug, title }),
@@ -66,7 +67,7 @@ export default function DownloadActions({ slug, title }: { slug: string; title: 
     setBusy(true);
     setError('');
     try {
-      const res = await fetch('/api/itinerary-otp', {
+      const res = await fetch(otpUrl(), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ step: 'verify', token, otp }),
@@ -76,9 +77,11 @@ export default function DownloadActions({ slug, title }: { slug: string; title: 
         setError(data?.errors?.otp || data?.error || 'Verification failed. Please try again.');
         return;
       }
-      // Trigger the PDF download.
+      // Trigger the static PDF download (pre-built into /downloads at deploy
+      // time, same-origin). The Worker returns its path on successful verify.
       const a = document.createElement('a');
-      a.href = `/api/itinerary-pdf?slug=${encodeURIComponent(slug)}&t=${encodeURIComponent(data.downloadToken)}`;
+      a.href = data.downloadUrl || `/downloads/${slug}.pdf`;
+      a.download = `${slug}-liberty-india.pdf`;
       a.rel = 'noopener';
       document.body.appendChild(a);
       a.click();

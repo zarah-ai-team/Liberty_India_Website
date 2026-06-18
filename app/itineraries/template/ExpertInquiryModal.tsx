@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import Image from 'next/image';
 import type { Itinerary } from '../itineraries';
+import { inquiryUrl } from '../../lib/formsEndpoint';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -105,7 +106,7 @@ export default function ExpertInquiryModal({ open, onClose, itinerary }: Props) 
       .join(' ');
 
     try {
-      const res = await fetch('/api/inquiry', {
+      const res = await fetch(inquiryUrl(), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

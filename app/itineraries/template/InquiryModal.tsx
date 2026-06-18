@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import type { Itinerary } from '../itineraries';
+import { inquiryUrl } from '../../lib/formsEndpoint';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -97,7 +98,7 @@ export default function InquiryModal({ open, onClose, itinerary }: Props) {
     setServerError(null);
 
     try {
-      const res = await fetch('/api/inquiry', {
+      const res = await fetch(inquiryUrl(), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

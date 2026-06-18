@@ -50,14 +50,14 @@ export const metadata: Metadata = {
   authors: [{ name: 'Liberty India' }],
   creator: 'Liberty India',
   publisher: 'Liberty India',
-  metadataBase: new URL('https://libertyindia.com'),
+  metadataBase: new URL('https://liberty-india.com'),
   alternates: {
     canonical: '/',
   },
   openGraph: {
     type: 'website',
     locale: 'en_US',
-    url: 'https://libertyindia.com',
+    url: 'https://liberty-india.com',
     siteName: 'Liberty India',
     title: 'Liberty India | India\'s Leading DMC & MICE Company',
     description:
@@ -101,8 +101,8 @@ const jsonLd = {
   name: 'Liberty India',
   description:
     "India's Leading Destination Management Company specialising in MICE, Leisure, Events & Beyond.",
-  url: 'https://libertyindia.com',
-  image: 'https://libertyindia.com/images/home-section/mar.jpg',
+  url: 'https://liberty-india.com',
+  image: 'https://liberty-india.com/images/home-section/mar.jpg',
   address: {
     '@type': 'PostalAddress',
     addressCountry: 'IN',

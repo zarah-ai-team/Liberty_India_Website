@@ -1,0 +1,14 @@
+{
+  "name": "liberty-india-forms-worker",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Cloudflare Worker handling Liberty India contact/inquiry forms + itinerary-download OTP via Resend.",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4",
+    "wrangler": "^4"
+  }
+}

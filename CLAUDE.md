@@ -144,7 +144,7 @@ repointed.
 ## Deployment notes
 
 - For contact form email delivery: set `RESEND_API_KEY` (required),
-  `CONTACT_TO` (default `India@liberty-int.com`), and `CONTACT_FROM` (a
+  `CONTACT_TO` (default `India@liberty-india.com`), and `CONTACT_FROM` (a
   Resend-verified sender) in Vercel env. Without `RESEND_API_KEY` the form
   succeeds but only logs server-side.
 
@@ -155,6 +155,82 @@ repointed.
 > Newest on top. Keep entries short: `### YYYY-MM-DD (session N) — summary`
 > then **Done**, **Files**, **Next**. Older sessions archived in
 > `SESSION_LOG_ARCHIVE.md`.
+
+### 2026-06-18 (session 63) — Static export for root-domain hosting + Cloudflare Worker for forms/email
+**Done:** Client's host changed to a **static-only server with no Node runtime** (reverses session 62's
+"hand over the runnable Next project" plan). Converted the site to a **static export** and moved all
+server email to a **Cloudflare Worker**. Per AskUserQuestion the client chose **migrate the inquiry
+forms to the Worker** + **keep the full OTP verify flow** (with pre-built static PDFs).
+- **Static export (`next.config.ts`):** `output:'export'`, `images:{unoptimized:true}`,
+  `trailingSlash:true`, no basePath/assetPrefix (root hosting). Removed `async redirects()` (unsupported
+  in export) + `serverExternalPackages` (no server). The one dynamic route `itineraries/[slug]` already
+  had `generateStaticParams()` (all slugs) — kept. Confirmed NO server actions / `next/headers` /
+  middleware / ISR; `process.env` was only in the api routes + `lib/otp.ts`.
+- **Removed server-only code:** deleted the whole `app/api/**` tree (contact, inquiry, itinerary-otp,
+  itinerary-pdf) and `app/lib/otp.ts`. Kept `app/lib/staticMap.ts` + `app/itineraries/pdf/
+  ItineraryPdfDocument.tsx` (now used only by the build-time PDF script; nothing in the client bundle
+  imports them).
+- **Renamed-slug redirect:** replaced the removed `redirects()` with a static meta-refresh stub
+  `public/itineraries/northeast-india-city-of-joy/index.html` → `/itineraries/eastindia/`.
+- **Cloudflare Worker (`worker/`):** `wrangler.toml` + `src/index.ts` (CORS allowlist liberty-india.com
+  /www/localhost; routes `POST /contact`, `/inquiry`, `/itinerary-otp`; honeypot `company`; same Resend
+  from/to/templates + `{ok}`/`{errors}`/`{error}` shapes as the old routes) + `src/otp.ts` (WebCrypto
+  port of `node:crypto` otp.ts). OTP verify now returns `{ downloadUrl:'/downloads/<slug>.pdf' }`
+  (static file) instead of authorising a server PDF route. Secrets `RESEND_API_KEY`/`OTP_SECRET` via
+  `wrangler secret put`; `CONTACT_FROM`/`CONTACT_TO`/`INQUIRY_TO` are `[vars]`.
+- **Build-time static PDFs:** `scripts/generate-pdfs.ts` reuses `ItineraryPdfDocument` + `renderRouteMap`
+  + an inlined copy of the old route's `toDataUri`, writes `public/downloads/<slug>.pdf` for every
+  itinerary. `package.json`: `prebuild` (auto) + `pdfs` scripts, `tsx` devDep, `start`→`npx serve out`.
+  `.gitignore` += `/public/downloads/`. (Root tsconfig already `jsx:react-jsx`, so tsx runs the .tsx
+  doc fine; `itineraries.ts` has zero imports → Node-safe.)
+- **Frontend wiring:** new `app/lib/formsEndpoint.ts` (`contactUrl/inquiryUrl/otpUrl` off
+  `NEXT_PUBLIC_CONTACT_ENDPOINT` base; falls back to `/api/*` if unset). Repointed `Footer.tsx`
+  (+honeypot), `InquiryModal.tsx`, `ExpertInquiryModal.tsx`, `DownloadActions.tsx` (uses returned
+  `downloadUrl`). **Footer P0-freeze respected:** only the endpoint changed + a honeypot added —
+  fields/state/validation/success-error UX untouched.
+- **Docs:** `.env.example` rewritten (site needs only `NEXT_PUBLIC_CONTACT_ENDPOINT`; email vars live on
+  the Worker). `HANDOFF.md` rewritten for static-export + Worker (deploy `out/` to host root; deploy
+  Worker; set secrets; paste URL; rebuild). `worker/README.md` deploy guide.
+**Files:** `next.config.ts`, `package.json`, `.gitignore`, `.env.example`, `HANDOFF.md`, `CLAUDE.md`;
+new `app/lib/formsEndpoint.ts`, `scripts/generate-pdfs.ts`, `worker/{wrangler.toml,package.json,
+tsconfig.json,.gitignore,README.md,src/index.ts,src/otp.ts}`, `public/itineraries/
+northeast-india-city-of-joy/index.html`; edited `app/components/Footer.tsx`,
+`app/itineraries/template/{InquiryModal,ExpertInquiryModal,DownloadActions}.tsx`; deleted `app/api/**`
++ `app/lib/otp.ts`.
+**Manual steps (client/user — can't run here):** (1) Resend key + verify liberty-india.com DNS; (2) in
+`worker/`: `npm i` → `wrangler deploy` → `wrangler secret put RESEND_API_KEY` + `OTP_SECRET`; (3) paste
+the deployed Worker URL into `.env` `NEXT_PUBLIC_CONTACT_ENDPOINT` then **rebuild**; (4) upload `out/` to
+the static host root.
+**Next:** Verify `npm run build` produces a self-contained `out/` (per-slug pages + `out/downloads/*.pdf`),
+then smoke-test forms against `wrangler dev` (CORS, devOtp path). Then the handoff bundle.
+
+### 2026-06-17 (session 62) — Enable Resend email (OTP/contact/inquiry) + runnable-project handoff
+**Done:** Client wants to hand the site to the domain manager (who has a custom server) and wants the
+**OTP + contact/inquiry mail to actually deliver**. Key realization: the 4 server features
+(`/api/contact`, `/api/inquiry`, `/api/itinerary-otp`, `/api/itinerary-pdf`) use `node:crypto` /
+`runtime='nodejs'`, so a **pure static HTML/CSS export can't send email** — "static files" and "OTP
+reaches the user" are mutually exclusive on a static-only host. Per AskUserQuestion the client chose
+**Resend** + **hand over the runnable Next.js project** (their server runs it as Node). The email code
+is **already fully written** for Resend in all 3 routes (the OTP route already mails the 6-digit code to
+the visitor, `itinerary-otp/route.ts:115`); every route just **logs instead of sends** when
+`RESEND_API_KEY` is missing — and the project `.env` only had a Pexels key, so mail was never switched
+on. So this was **config + docs, no app-logic changes** (and `/api/contact` stays P0-frozen).
+- **`.env.example` (new):** documents `RESEND_API_KEY` (required), `CONTACT_FROM` (verified sender —
+  default `onboarding@resend.dev` only mails the account owner), `CONTACT_TO`/`INQUIRY_TO`, and
+  `OTP_SECRET` (must be set in prod — `app/lib/otp.ts:14-15` has a public dev default that makes
+  download tokens forgeable). Pexels/PORT kept as commented examples.
+- **`HANDOFF.md` (new):** deploy guide — Node 20.9+/22 LTS, copy `.env.example`→`.env`, Resend account
+  + liberty-india.com domain verification (SPF/DKIM/DMARC DNS), `npm install/build/start` behind a process
+  manager + reverse proxy, keep `public/` (local images/fonts) intact, never commit `.env`, smoke test.
+- Confirmed the handoff zip must include the **git-ignored `public/images/`** (gitignore L15) — local
+  refs remain (architecture SVGs, `heroes/*.jpg`, `home-section/mar.jpg`, etc.) so they'd 404 otherwise.
+**Files:** `.env.example` (new), `HANDOFF.md` (new), `CLAUDE.md`.
+**Open (client must provide):** (1) a **Resend account + API key** and **DNS access** to verify
+liberty-india.com — until then mail still only logs; (2) confirm the custom server runs **Node 20.9+**
+(required for email/OTP). Handoff bundle = clean zip excluding `node_modules/`, `.next/`, real `.env`,
+`.claude-tmp/`, `imagekit-upload/`; including `public/`, `.env.example`, `HANDOFF.md`.
+**Next:** Build `npm run build` to confirm clean, then produce the handoff zip. Client sets up Resend +
+DNS, drops the key into `.env` on their server, and runs the smoke test in `HANDOFF.md`.
 
 ### 2026-06-13 (session 61) — Hero crossfade: kill the fade-to-black between slides
 **Done:** Client: hero "becomes black then changes the picture" on every slide change. Root cause in

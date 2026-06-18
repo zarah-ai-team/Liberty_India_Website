@@ -1,0 +1,26 @@
+# Cloudflare Worker for Liberty India forms + email.
+#
+# The static site (liberty-india.com) POSTs three things here, and this Worker
+# validates them and sends mail via the Resend REST API:
+#   POST /contact         — footer contact form
+#   POST /inquiry         — the two "Speak to an Expert" itinerary inquiry forms
+#   POST /itinerary-otp    — itinerary-download OTP (step: 'request' | 'verify')
+#
+# Deploy:
+#   npm install
+#   npx wrangler deploy
+#
+# Secrets — NEVER commit these. Set them after the first deploy:
+#   npx wrangler secret put RESEND_API_KEY   # Resend API key (required for real delivery)
+#   npx wrangler secret put OTP_SECRET        # e.g. `openssl rand -hex 32` (signs OTP tokens)
+
+name = "liberty-india-forms"
+main = "src/index.ts"
+compatibility_date = "2025-01-01"
+
+[vars]
+# Non-secret config (safe to commit). Keeps the branded Resend sender.
+CONTACT_FROM = "Liberty India <no-reply@liberty-india.com>"
+CONTACT_TO = "India@liberty-india.com"
+INQUIRY_TO = "India@liberty-india.com"
+# CORS allowed browser origins are defined in src/index.ts (CORS_ALLOWED_ORIGINS).

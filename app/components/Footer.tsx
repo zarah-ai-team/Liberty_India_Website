@@ -2,6 +2,7 @@
 
 import Image from 'next/image';
 import { useState } from 'react';
+import { contactUrl } from '../lib/formsEndpoint';
 // import ReCAPTCHA from 'react-google-recaptcha';
 
 const quickLinks = [
@@ -21,6 +22,7 @@ export default function Footer() {
     message: '',
     purpose: '',
     agree: false,
+    company: '', // honeypot — must stay empty for real users
   });
   const [status, setStatus] = useState<'idle' | 'submitting' | 'success' | 'error'>('idle');
   const [errorMsg, setErrorMsg] = useState('');
@@ -32,7 +34,7 @@ export default function Footer() {
     setErrorMsg('');
 
     try {
-      const res = await fetch('/api/contact', {
+      const res = await fetch(contactUrl(), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(formData),
@@ -40,7 +42,7 @@ export default function Footer() {
 
       if (res.ok) {
         setStatus('success');
-        setFormData({ name: '', phone: '', email: '', message: '', purpose: '', agree: false });
+        setFormData({ name: '', phone: '', email: '', message: '', purpose: '', agree: false, company: '' });
         return;
       }
 
@@ -152,6 +154,26 @@ export default function Footer() {
                   className="w-full lg:w-[48%] max-w-xl min-w-0 flex flex-col gap-3.5 bg-black/50 backdrop-blur-md shadow-2xl shadow-black/50 ring-1 ring-white/10 border-t-2 border-[#E07B39] p-7 md:p-9"
                   noValidate
                 >
+                  {/* Honeypot — visually hidden; real users never fill it.
+                       Bots that do are silently dropped by the Worker. */}
+                  <div
+                    aria-hidden="true"
+                    className="overflow-hidden"
+                    style={{ position: 'absolute', left: '-9999px', top: 0, height: 0, width: 0 }}
+                  >
+                    <label>
+                      Company
+                      <input
+                        type="text"
+                        tabIndex={-1}
+                        autoComplete="off"
+                        suppressHydrationWarning
+                        value={formData.company}
+                        onChange={(e) => setFormData({ ...formData, company: e.target.value })}
+                      />
+                    </label>
+                  </div>
+
                   {/* Heading — eyebrow + serif headline matches the
                        "Contact us today / We build the ground programme behind yours"
                        pattern on the left side of this section */}
@@ -462,11 +484,11 @@ export default function Footer() {
                     <path d="M0 3v18h24v-18h-24zm6.623 7.929l-4.623 5.712v-9.458l4.623 3.746zm-4.141-5.929h19.035l-9.517 7.713-9.518-7.713zm5.694 7.188l3.824 3.099 3.83-3.104 5.612 6.817h-18.779l5.513-6.812zm9.208-1.264l4.616-3.741v9.348l-4.616-5.607z"/>
                   </svg>
                   <a
-                    href="mailto:India@liberty-int.com"
+                    href="mailto:India@liberty-india.com"
                     className="text-white/65 text-[13px] hover:text-white transition-colors"
                     style={{ fontFamily: 'Poppins, sans-serif' }}
                   >
-                    India@liberty-int.com
+                    India@liberty-india.com
                   </a>
                 </div>
                 <div className="flex items-center gap-3">

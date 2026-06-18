@@ -504,7 +504,7 @@ internal nav).
 - **P0-4 ✅** Footer Quick/Support/Legal links repointed (real routes +
   `/under-development` for non-existent pages).
 **Deployment note:** Set `RESEND_API_KEY`, `CONTACT_TO`
-(default `India@liberty-int.com`), `CONTACT_FROM` (Resend-verified sender) in
+(default `India@liberty-india.com`), `CONTACT_FROM` (Resend-verified sender) in
 Vercel env. Until then form succeeds but only server-logs.
 
 ### 2026-05-19 — Project context init + full UX audit of homepage
