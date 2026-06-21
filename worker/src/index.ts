@@ -3,32 +3,29 @@
  *
  * Ports the former Next.js route handlers (deleted when the site moved to a
  * static export) to a Cloudflare Worker:
- *   POST /contact         ← Footer contact form           (was /api/contact)
- *   POST /inquiry         ← "Speak to an Expert" forms     (was /api/inquiry)
- *   POST /itinerary-otp    ← itinerary download OTP gate    (was /api/itinerary-otp)
+ *   POST /contact              ← Footer contact form        (was /api/contact)
+ *   POST /inquiry              ← "Speak to an Expert" forms (was /api/inquiry)
+ *   POST /itinerary-download    ← itinerary PDF lead capture (replaces the old
+ *                                 /api/itinerary-otp 6-digit code gate)
  *
- * Mail is sent via the Resend REST API using the same from/to/template as
- * before. Response shapes are unchanged so the existing frontend UX works:
+ * Mail is sent via the Resend REST API. Response shapes are kept stable so the
+ * frontend UX works:
  *   { ok: true }            (200)
  *   { errors: { field } }   (422)
  *   { error: string }       (4xx/5xx)
- * Without RESEND_API_KEY mail is logged and the request still "succeeds"
- * (same dev behaviour as the old routes); the OTP step also returns `devOtp`.
+ * Without RESEND_API_KEY mail is only logged and the request still "succeeds"
+ * (dev behaviour). The itinerary-download endpoint always returns the static
+ * PDF path so the download works even before email is configured.
  */
-
-import { sign, verifyToken, otpHash, generateOtp } from './otp';
 
 export interface Env {
   RESEND_API_KEY?: string;
   CONTACT_FROM?: string;
   CONTACT_TO?: string;
   INQUIRY_TO?: string;
-  OTP_SECRET?: string;
 }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const OTP_TTL = 10 * 60 * 1000; // 10 minutes
-const OTP_SECRET_FALLBACK = 'liberty-india-dev-otp-secret-change-me-in-prod';
 const DEFAULT_FROM = 'Liberty India <onboarding@resend.dev>';
 
 // ─── CORS: single source of truth for allowed browser origins ───────────────
@@ -41,14 +38,6 @@ const CORS_ALLOWED_ORIGINS = [
 ];
 
 type Json = (data: unknown, status?: number) => Response;
-
-interface OtpPayload {
-  e: string; // email
-  s: string; // slug
-  t: string; // title
-  x: number; // expiry (ms)
-  h: string; // otp hash
-}
 
 // ─── CORS ─────────────────────────────────────────────────────────────────
 
@@ -235,84 +224,51 @@ async function handleInquiry(
   return json({ ok: true });
 }
 
-async function handleOtp(
+async function handleDownload(
   body: Record<string, unknown>,
   env: Env,
   json: Json,
+  ctx: ExecutionContext,
 ): Promise<Response> {
-  const secret = env.OTP_SECRET || OTP_SECRET_FALLBACK;
-  const from = env.CONTACT_FROM ?? DEFAULT_FROM;
-
-  if (body.step === 'request') {
-    const email = String(body.email ?? '').trim();
+  // Honeypot.
+  if (String(body.company ?? '').trim() !== '') {
     const slug = String(body.slug ?? '').trim();
-    const title = String(body.title ?? 'your itinerary').trim();
-
-    if (!EMAIL_RE.test(email)) {
-      return json({ errors: { email: 'Please enter a valid email address.' } }, 422);
-    }
-    if (!slug) return json({ error: 'Missing itinerary.' }, 400);
-
-    const otp = generateOtp();
-    const token = await sign(secret, {
-      e: email.toLowerCase(),
-      s: slug,
-      t: title,
-      x: Date.now() + OTP_TTL,
-      h: await otpHash(secret, otp, email, slug),
-    } satisfies OtpPayload);
-
-    const html = `
-      <div style="font-family: Georgia, serif; color: #424242; max-width: 520px; line-height: 1.6;">
-        <h2 style="color: #141313; font-weight: 600;">Your download verification code</h2>
-        <p>Use this code to download <strong>${escapeHtml(title)}</strong>:</p>
-        <p style="font-size: 32px; font-weight: 700; letter-spacing: 8px; color: #E07B39; margin: 20px 0;">${otp}</p>
-        <p style="font-size: 13px; color: #6b6b6b;">This code expires in 10 minutes. If you didn't request it, you can ignore this email.</p>
-        <p style="margin-top: 24px;">Warmly,<br/>The Liberty India team</p>
-      </div>`;
-
-    await sendResend(env, { from, to: [email], subject: 'Your Liberty India download code', html });
-
-    const devOtp = env.RESEND_API_KEY ? undefined : otp;
-    return json({ ok: true, token, ...(devOtp ? { devOtp } : {}) });
+    return json({ ok: true, downloadUrl: `/downloads/${slug}.pdf` });
   }
 
-  if (body.step === 'verify') {
-    const token = String(body.token ?? '');
-    const otp = String(body.otp ?? '').trim();
+  const email = String(body.email ?? '').trim();
+  const slug = String(body.slug ?? '').trim();
+  const title = String(body.title ?? 'your itinerary').trim();
 
-    const payload = await verifyToken<OtpPayload>(secret, token);
-    if (!payload) {
-      return json({ error: 'Session expired. Please request a new code.' }, 400);
-    }
-    if (typeof payload.x !== 'number' || payload.x < Date.now()) {
-      return json({ error: 'Your code has expired. Please request a new one.' }, 400);
-    }
-    if (!/^\d{6}$/.test(otp) || (await otpHash(secret, otp, payload.e, payload.s)) !== payload.h) {
-      return json({ errors: { otp: 'Incorrect code. Please try again.' } }, 422);
-    }
+  if (!EMAIL_RE.test(email)) {
+    return json({ errors: { email: 'Please enter a valid email address.' } }, 422);
+  }
+  if (!slug) return json({ error: 'Missing itinerary.' }, 400);
 
-    // Notify Liberty India who downloaded which journey.
-    const to = env.INQUIRY_TO ?? env.CONTACT_TO ?? 'India@liberty-india.com';
-    await sendResend(env, {
+  const from = env.CONTACT_FROM ?? DEFAULT_FROM;
+  const to = env.INQUIRY_TO ?? env.CONTACT_TO ?? 'India@liberty-india.com';
+
+  // Lead notification to Liberty India — best-effort, runs past the response so
+  // the visitor's download is never delayed or blocked by mail latency/failure.
+  ctx.waitUntil(
+    sendResend(env, {
       from,
       to: [to],
-      reply_to: payload.e,
-      subject: `Itinerary downloaded: ${payload.t}`,
+      reply_to: email,
+      subject: `Itinerary downloaded: ${title}`,
       html: `
         <div style="font-family: Georgia, serif; color: #424242; max-width: 560px; line-height: 1.6;">
           <h2 style="color: #141313; font-weight: 600;">An itinerary was downloaded</h2>
-          <p><strong>Journey:</strong> ${escapeHtml(payload.t)} <em>(${escapeHtml(payload.s)})</em></p>
-          <p><strong>Downloaded by:</strong> <a href="mailto:${escapeHtml(payload.e)}" style="color:#E07B39;">${escapeHtml(payload.e)}</a></p>
+          <p><strong>Journey:</strong> ${escapeHtml(title)} <em>(${escapeHtml(slug)})</em></p>
+          <p><strong>Downloaded by:</strong> <a href="mailto:${escapeHtml(email)}" style="color:#E07B39;">${escapeHtml(email)}</a></p>
         </div>`,
-    });
+    }).then((r) => {
+      if (!r.ok) console.error('[worker] itinerary-download lead notification failed');
+    }),
+  );
 
-    // The PDF is now a static file shipped with the site (built at deploy time).
-    // Hand back its same-origin path; the client triggers the download.
-    return json({ ok: true, downloadUrl: `/downloads/${payload.s}.pdf` });
-  }
-
-  return json({ error: 'Unknown step.' }, 400);
+  // Always return the static PDF path so the download proceeds immediately.
+  return json({ ok: true, downloadUrl: `/downloads/${slug}.pdf` });
 }
 
 // ─── Entry point ─────────────────────────────────────────────────────────────
@@ -329,11 +285,32 @@ export default {
     if (request.method === 'OPTIONS') {
       return new Response(null, { status: 204, headers: cors });
     }
+
+    const path = new URL(request.url).pathname.replace(/\/+$/, '') || '/';
+
+    // ─── Diagnostics ──────────────────────────────────────────────────────────
+    // GET /  or  GET /health  → a no-secrets config report. Open it in a browser
+    // to confirm the Worker is deployed AND whether email is actually configured.
+    // `emailConfigured: false` is the usual reason "the contact form works but no
+    // mail arrives" — set RESEND_API_KEY (see worker/README.md) and redeploy.
+    if (request.method === 'GET' && (path === '/' || path === '/health')) {
+      return json({
+        ok: true,
+        service: 'liberty-india-forms',
+        emailConfigured: Boolean(env.RESEND_API_KEY),
+        from: env.CONTACT_FROM ?? DEFAULT_FROM,
+        contactTo: env.CONTACT_TO ?? 'India@liberty-india.com',
+        inquiryTo: env.INQUIRY_TO ?? env.CONTACT_TO ?? 'India@liberty-india.com',
+        allowedOrigins: CORS_ALLOWED_ORIGINS,
+        warnings: env.RESEND_API_KEY
+          ? []
+          : ['RESEND_API_KEY is NOT set — forms succeed but send NO email. Set it and redeploy.'],
+      });
+    }
+
     if (request.method !== 'POST') {
       return json({ error: 'Method not allowed.' }, 405);
     }
-
-    const path = new URL(request.url).pathname.replace(/\/+$/, '') || '/';
 
     let body: Record<string, unknown>;
     try {
@@ -345,7 +322,7 @@ export default {
     try {
       if (path === '/contact') return await handleContact(body, env, json);
       if (path === '/inquiry') return await handleInquiry(body, env, json, ctx);
-      if (path === '/itinerary-otp') return await handleOtp(body, env, json);
+      if (path === '/itinerary-download') return await handleDownload(body, env, json, ctx);
       return json({ error: 'Not found.' }, 404);
     } catch (err) {
       console.error('[worker] Unexpected error:', err);

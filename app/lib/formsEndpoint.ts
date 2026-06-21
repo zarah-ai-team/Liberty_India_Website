@@ -22,4 +22,4 @@ function endpoint(path: `/${string}`): string {
 
 export const contactUrl = (): string => endpoint('/contact');
 export const inquiryUrl = (): string => endpoint('/inquiry');
-export const otpUrl = (): string => endpoint('/itinerary-otp');
+export const itineraryDownloadUrl = (): string => endpoint('/itinerary-download');

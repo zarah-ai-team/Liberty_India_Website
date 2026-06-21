@@ -156,6 +156,50 @@ repointed.
 > then **Done**, **Files**, **Next**. Older sessions archived in
 > `SESSION_LOG_ARCHIVE.md`.
 
+### 2026-06-21 (session 64) — Diagnosed live email failure; simplified OTP→direct download; made Worker deploy-ready
+**Done:** Client: contact-form email + itinerary OTP "not working" in prod despite Resend DNS records added.
+**Diagnosed on live**: fetched liberty-india.com's JS bundle — `NEXT_PUBLIC_CONTACT_ENDPOINT` was **empty at
+build time** (`formsEndpoint` falls back to `/api/*`), so every form POSTs to `/api/contact` /
+`/api/itinerary-otp` → **HTTP 404** on the static host (proven via curl). Root cause: the production build was
+never pointed at the Worker, and the Worker is likely never deployed (no URL anywhere; client has **no
+Cloudflare/Resend credentials**). DNS records alone don't send mail — a backend must call Resend with the key.
+Per AskUserQuestion the client chose **keep Resend+Worker** backend + **simplify the PDF download to
+direct-download + email capture** (drop the 6-digit OTP gate, which needs a stateful server).
+- **Worker (`worker/src/index.ts`):** added a no-secrets **`GET /health`** diagnostic (reports
+  `emailConfigured` + warnings so "is it configured?" is one click). Replaced the OTP `/itinerary-otp`
+  request/verify handler with **`POST /itinerary-download`** `{email,slug,title,company}` → emails a lead
+  notice to `INQUIRY_TO` (best-effort via `waitUntil`) and returns `{ downloadUrl:'/downloads/<slug>.pdf' }`.
+  Removed all OTP token crypto: deleted `worker/src/otp.ts`, dropped the `OTP_SECRET` env/secret entirely
+  (now **only `RESEND_API_KEY`** is needed). Honeypot kept.
+- **Frontend (`DownloadActions.tsx`):** rewrote the modal to a **single step** (email → download). The
+  PDF download is **never blocked on the network** — capture POST is best-effort; on any failure it falls
+  back to the static `/downloads/<slug>.pdf`, so downloads work even before the Worker is live.
+  `formsEndpoint.ts`: `otpUrl` → `itineraryDownloadUrl` (`/itinerary-download`).
+- **Docs:** updated `wrangler.toml`, `worker/README.md`, `HANDOFF.md`, `.env.example` (one secret, new
+  endpoint, /health verify step, Resend "must be Verified ≠ DNS added" note). Flagged **Wrangler v4 needs
+  Node 22** (build machine is on 20.11). Verified: worker `tsc` clean; site `next build` clean **41/41**.
+**Files:** `worker/src/index.ts` (+/health, /itinerary-download), deleted `worker/src/otp.ts`,
+`app/itineraries/template/DownloadActions.tsx`, `app/lib/formsEndpoint.ts`, `worker/wrangler.toml`,
+`worker/README.md`, `HANDOFF.md`, `.env.example`, `CLAUDE.md`.
+**DEPLOYED (same session):** Client supplied the Resend key + a Cloudflare API token, so I completed it
+end-to-end. (1) **Resend:** key valid; domain was `not_started` → triggered verify via API → confirmed
+all 3 DNS records live & correct → **`verified`**; sent a real test email no-reply@→India@ → Resend
+`last_event: delivered`. (2) **Worker:** deployed via `wrangler@3` (Node-20-compatible; account was on
+Node 20) headless with `CLOUDFLARE_API_TOKEN`/`ACCOUNT_ID` →
+**`https://liberty-india-forms.zarahai-llp.workers.dev`**; set `RESEND_API_KEY` secret;
+`/health` → `emailConfigured:true`, no warnings; live `POST /contact` → `{ok:true}` (Resend accepted),
+`POST /itinerary-download` → `{ok:true, downloadUrl}`. (3) **Site:** wrote `.env`
+`NEXT_PUBLIC_CONTACT_ENDPOINT=<worker>` → `npm run build` (18 PDFs + 41/41) → **verified the absolute
+Worker URL is baked into `out/_next/static`** (`let a="https://…workers.dev"…`, the exact thing missing
+before) + all 18 `out/downloads/*.pdf` present → zipped `out/*` → **`liberty-india-site.zip` (64.8 MB)**.
+**Remaining (client/server owner):** upload the ZIP contents to the **web root** (replace current files;
+do NOT rebuild without `.env`). Then live test: contact form + an itinerary download. **Cloudflare owner
+= account `8d7a6322…` (zarahai-llp).** A "Setup Test" enquiry + an eastindia download lead were sent to
+India@liberty-india.com during testing (expected). **Rotate the Resend key** (it was shared in chat) and
+update the Worker secret (`wrangler secret put RESEND_API_KEY`) — no DNS/redeploy impact.
+**CORS note:** Worker allows `https://liberty-india.com` + `www` + `localhost:3000` only — if the live
+origin ever differs, edit `CORS_ALLOWED_ORIGINS` in `worker/src/index.ts` and redeploy.
+
 ### 2026-06-18 (session 63) — Static export for root-domain hosting + Cloudflare Worker for forms/email
 **Done:** Client's host changed to a **static-only server with no Node runtime** (reverses session 62's
 "hand over the runnable Next project" plan). Converted the site to a **static export** and moved all

@@ -19,7 +19,9 @@ This guide has **two parts**:
 # Section A — Zarah steps (do first)
 
 ### A0. Requirements
-- **Node.js 20.9+** (22 LTS recommended) + **npm**, on the machine you build on.
+- **Node.js 22 LTS** + **npm**, on the machine you build on. (The site build runs
+  on 20.9+, but **Wrangler v4 — used to deploy the Worker in A1 — requires Node 22**,
+  so use 22 throughout.)
 - A **Cloudflare account** (free tier is fine) and a **Resend account**.
 - Outbound HTTPS during the build (it fetches itinerary imagery + map tiles
   while pre-rendering the PDFs).
@@ -32,10 +34,9 @@ npx wrangler login          # one-time, opens a browser
 npx wrangler deploy         # prints the Worker URL — copy it
 ```
 
-### A2. Set the Worker secrets (never commit these)
+### A2. Set the Worker secret (never commit it)
 ```bash
 npx wrangler secret put RESEND_API_KEY    # your Resend API key
-npx wrangler secret put OTP_SECRET         # e.g. output of: openssl rand -hex 32
 ```
 The sender/recipient addresses are non-secret `[vars]` in `worker/wrangler.toml`
 (`CONTACT_FROM`, `CONTACT_TO`, `INQUIRY_TO`) — edit + redeploy if they change.
@@ -51,8 +52,9 @@ Full details + a local-test recipe: [`worker/README.md`](./worker/README.md).
 4. Keep `CONTACT_FROM` (in `wrangler.toml`) on the verified `liberty-india.com`.
 
 > Until the key is set + the domain is verified, the Worker still responds OK but
-> only **logs** mail (the OTP step returns the code in the response as `devOtp`
-> for testing).
+> only **logs** mail. Itinerary PDF downloads still work in this state (the
+> download is never blocked on email); only the contact/inquiry/lead emails wait
+> on the key + a Verified domain.
 
 ### A4. Point the site at the Worker
 In the project root, copy `.env.example` → `.env` and set:

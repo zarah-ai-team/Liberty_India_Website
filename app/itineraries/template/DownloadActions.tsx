@@ -1,24 +1,26 @@
 'use client';
 
 import { useState } from 'react';
-import { otpUrl } from '../../lib/formsEndpoint';
+import { itineraryDownloadUrl } from '../../lib/formsEndpoint';
 
 /**
- * Single "Download Itinerary" CTA with an OTP gate:
- *   1. Visitor enters their email → receives a 6-digit code.
- *   2. Visitor enters the code → it's verified server-side, Liberty India is
- *      notified who downloaded which journey, and the professionally formatted
- *      itinerary PDF is generated and downloaded.
+ * "Download Itinerary" CTA with lightweight lead capture:
+ *   1. Visitor enters their email.
+ *   2. The email + journey are sent to Liberty India (best-effort) and the
+ *      professionally formatted itinerary PDF (a static file shipped with the
+ *      site) downloads immediately.
+ *
+ * The download is NEVER blocked on the network call — if the forms Worker is
+ * unreachable or not yet configured, the PDF still downloads; only the lead
+ * notification is skipped.
  */
-type Step = 'email' | 'otp' | 'done';
+type Step = 'email' | 'done';
 
 export default function DownloadActions({ slug, title }: { slug: string; title: string; fileName?: string }) {
   const [open, setOpen] = useState(false);
   const [step, setStep] = useState<Step>('email');
   const [email, setEmail] = useState('');
-  const [otp, setOtp] = useState('');
-  const [token, setToken] = useState('');
-  const [devOtp, setDevOtp] = useState<string | null>(null);
+  const [company, setCompany] = useState(''); // honeypot — must stay empty
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -29,69 +31,56 @@ export default function DownloadActions({ slug, title }: { slug: string; title: 
     setTimeout(() => {
       setStep('email');
       setEmail('');
-      setOtp('');
-      setToken('');
-      setDevOtp(null);
+      setCompany('');
       setError('');
       setBusy(false);
     }, 200);
   }
 
-  async function requestCode(e?: React.FormEvent) {
-    e?.preventDefault();
-    setBusy(true);
-    setError('');
-    try {
-      const res = await fetch(otpUrl(), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ step: 'request', email, slug, title }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(data?.errors?.email || data?.error || 'Could not send the code. Please try again.');
-        return;
-      }
-      setToken(data.token);
-      setDevOtp(data.devOtp ?? null);
-      setStep('otp');
-    } catch {
-      setError('Network error. Please try again.');
-    } finally {
-      setBusy(false);
-    }
+  function triggerDownload(url: string) {
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${slug}-liberty-india.pdf`;
+    a.rel = 'noopener';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
   }
 
-  async function verifyCode(e?: React.FormEvent) {
+  async function submit(e?: React.FormEvent) {
     e?.preventDefault();
+    if (busy) return;
     setBusy(true);
     setError('');
+
+    const fallbackUrl = `/downloads/${slug}.pdf`;
+
+    // Validate locally first (the input is type=email + required, but guard anyway).
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      setError('Please enter a valid email address.');
+      setBusy(false);
+      return;
+    }
+
+    // Capture the lead — best-effort. We never block the download on it.
+    let downloadUrl = fallbackUrl;
     try {
-      const res = await fetch(otpUrl(), {
+      const res = await fetch(itineraryDownloadUrl(), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ step: 'verify', token, otp }),
+        body: JSON.stringify({ email: email.trim(), slug, title, company }),
       });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(data?.errors?.otp || data?.error || 'Verification failed. Please try again.');
-        return;
+      if (res.ok) {
+        const data = await res.json().catch(() => ({}));
+        if (data?.downloadUrl) downloadUrl = data.downloadUrl;
       }
-      // Trigger the static PDF download (pre-built into /downloads at deploy
-      // time, same-origin). The Worker returns its path on successful verify.
-      const a = document.createElement('a');
-      a.href = data.downloadUrl || `/downloads/${slug}.pdf`;
-      a.download = `${slug}-liberty-india.pdf`;
-      a.rel = 'noopener';
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setStep('done');
     } catch {
-      setError('Network error. Please try again.');
-    } finally {
-      setBusy(false);
+      // Network/Worker unavailable — fall through to the static PDF path.
     }
+
+    triggerDownload(downloadUrl);
+    setStep('done');
+    setBusy(false);
   }
 
   return (
@@ -126,12 +115,12 @@ export default function DownloadActions({ slug, title }: { slug: string; title: 
             </button>
 
             {step === 'email' && (
-              <form onSubmit={requestCode}>
+              <form onSubmit={submit}>
                 <h3 className="text-xl md:text-2xl font-semibold text-[#141313] mb-2" style={{ fontFamily: 'var(--font-playfair), Georgia, serif' }}>
                   Download itinerary
                 </h3>
                 <p className="text-sm leading-relaxed text-[#424242] mb-5" style={fontStyle}>
-                  Enter your email and we&apos;ll send a verification code to download <strong>{title}</strong>.
+                  Enter your email and we&apos;ll start your download of <strong>{title}</strong>.
                 </p>
                 <input
                   type="email"
@@ -143,61 +132,25 @@ export default function DownloadActions({ slug, title }: { slug: string; title: 
                   className="w-full px-4 py-3 border border-[#E9E4BF] rounded-md outline-none focus:border-[#E07B39] text-[15px] text-[#424242]"
                   style={fontStyle}
                 />
-                {error && <p className="mt-2 text-sm text-red-600" style={fontStyle}>{error}</p>}
-                <button
-                  type="submit"
-                  disabled={busy}
-                  className="mt-5 w-full px-8 py-3 text-sm font-medium text-white rounded-full bg-[#E07B39] hover:brightness-110 transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
-                  style={fontStyle}
-                >
-                  {busy ? 'Sending…' : 'Send verification code'}
-                </button>
-              </form>
-            )}
-
-            {step === 'otp' && (
-              <form onSubmit={verifyCode}>
-                <h3 className="text-xl md:text-2xl font-semibold text-[#141313] mb-2" style={{ fontFamily: 'var(--font-playfair), Georgia, serif' }}>
-                  Enter verification code
-                </h3>
-                <p className="text-sm leading-relaxed text-[#424242] mb-5" style={fontStyle}>
-                  We&apos;ve sent a 6-digit code to <strong>{email}</strong>. Enter it below to download your itinerary.
-                </p>
-                {devOtp && (
-                  <p className="mb-3 text-xs text-[#8a6d3b] bg-[#FFFDEC] border border-[#E9E4BF] rounded px-3 py-2" style={fontStyle}>
-                    Dev mode (email not configured): your code is <strong>{devOtp}</strong>
-                  </p>
-                )}
+                {/* Honeypot — hidden from real users. */}
                 <input
                   type="text"
-                  inputMode="numeric"
-                  pattern="\d{6}"
-                  maxLength={6}
-                  required
-                  value={otp}
-                  onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                  placeholder="••••••"
-                  aria-label="Verification code"
-                  className="w-full px-4 py-3 border border-[#E9E4BF] rounded-md outline-none focus:border-[#E07B39] text-[20px] tracking-[0.4em] text-center text-[#141313]"
-                  style={fontStyle}
+                  name="company"
+                  tabIndex={-1}
+                  autoComplete="off"
+                  value={company}
+                  onChange={(e) => setCompany(e.target.value)}
+                  className="hidden"
+                  aria-hidden="true"
                 />
                 {error && <p className="mt-2 text-sm text-red-600" style={fontStyle}>{error}</p>}
                 <button
                   type="submit"
-                  disabled={busy || otp.length !== 6}
+                  disabled={busy}
                   className="mt-5 w-full px-8 py-3 text-sm font-medium text-white rounded-full bg-[#E07B39] hover:brightness-110 transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
                   style={fontStyle}
                 >
-                  {busy ? 'Verifying…' : 'Verify & download'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => requestCode()}
-                  disabled={busy}
-                  className="mt-3 w-full text-xs text-[#E07B39] hover:underline cursor-pointer disabled:opacity-60"
-                  style={fontStyle}
-                >
-                  Resend code
+                  {busy ? 'Preparing…' : 'Download itinerary'}
                 </button>
               </form>
             )}

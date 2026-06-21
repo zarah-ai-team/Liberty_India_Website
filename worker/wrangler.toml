@@ -2,17 +2,16 @@
 #
 # The static site (liberty-india.com) POSTs three things here, and this Worker
 # validates them and sends mail via the Resend REST API:
-#   POST /contact         — footer contact form
-#   POST /inquiry         — the two "Speak to an Expert" itinerary inquiry forms
-#   POST /itinerary-otp    — itinerary-download OTP (step: 'request' | 'verify')
+#   POST /contact              — footer contact form
+#   POST /inquiry              — the two "Speak to an Expert" itinerary inquiry forms
+#   POST /itinerary-download    — itinerary PDF lead capture (email + journey)
 #
 # Deploy:
 #   npm install
 #   npx wrangler deploy
 #
-# Secrets — NEVER commit these. Set them after the first deploy:
+# Secret — NEVER commit this. Set it after the first deploy:
 #   npx wrangler secret put RESEND_API_KEY   # Resend API key (required for real delivery)
-#   npx wrangler secret put OTP_SECRET        # e.g. `openssl rand -hex 32` (signs OTP tokens)
 
 name = "liberty-india-forms"
 main = "src/index.ts"
