@@ -34,6 +34,12 @@
 # scratch / temp working dir (holds API keys, image candidates — never commit)
 .claude-tmp/
 
+# Claude working files — kept locally, never committed
+CLAUDE.md
+SESSION_LOG_ARCHIVE.md
+TECH_DEBT.md
+liberty-india-services-prompt.md
+
 # ImageKit upload staging (duplicate copies of public/images/* for client upload)
 imagekit-upload/
 
